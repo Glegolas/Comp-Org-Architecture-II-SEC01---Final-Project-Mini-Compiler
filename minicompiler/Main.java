@@ -5,8 +5,8 @@
  * GOAL: Convert .txt high-level language into assembly using Java.
  *
  *
- * TODO: 
- *	1. Get input file from user [-a little progress-] 
+ * STEPS: 
+ *	1. Get input file from user [-done: idea A, "java Main file.txt"-] 
  *
  *    	(easy: idea A): Get file-path from the terminal by calling the program directly with a command like "java Main [insert file path here]" 
  *                - PROS: Immediately passes a String array to the 'public static void main' method in ordered fragments, 
@@ -19,7 +19,7 @@
  *
  *      (comment) Liam: I'd say implementing idea A first then if enough time is avaliable, we could make idea B an optional feature through a command argument.                        
  *
- *  2. Read file and translate it into machine-code that will be representated as a giant string. [-unfinished-] 
+ *  2. Read file and translate it into machine-code that will be representated as a giant string. [-done: tokens -> assembly in a StringBuilder-] 
  *     
  *      (comment) Liam: Making a giant string could also NOT be the move here, but I'm just putting it here for now.
  *      (comment) Jared: Identify each type of text by splitting where the spaces are, giving them all a different meaning based on if it is a keyword, identifier, or delimiter. Save their location in the file by line/column
@@ -29,9 +29,9 @@
  *
  *  3. Turn the string into a .s output file. 
  * 
- *      - Finished for expressions and integer vars?
+ *      - Done for expressions, integer vars, and single-tier if / else if / else.
  *
- *  4. Run the file. [-unfinished-]
+ *  4. Run the file. [-by hand: gcc out.s, ./a.out, echo $?-]
  *
  */
 
@@ -50,6 +50,12 @@ public class Main {
 	// MEMORY ALLOCATION
 	private static int nextOffset = 0;
 
+	// Unique label numbers for jumps (.L1, .L2, ...)
+	private static int labelCounter = 1;
+
+	// Last variable that got assigned; its value becomes the exit code
+	private static Identifier lastId = null;
+
 	// FILE-RELATED CONSTANTS
 	private static final String ACCEPTED_FILE_EXTENSION = ".txt";
 	
@@ -61,7 +67,12 @@ public class Main {
 	private static final String ERRORMSG_FAILED_TO_TOKENIZE_FILE = "The input file cannot be tokenized.";
 
 	// PATTERNS
-	private static final String DELIMITING_REGEX = "\\s+|(?<=;)|(?=;)";
+	private static final String DELIMITING_REGEX = "\\s+";
+	// Operators/punctuation that get spaces put around them so "a=b+5;" still splits cleanly
+	// (longer operators like == go first so they aren't split into two '=')
+	private static final String PAD_REGEX        = "(==|!=|<=|>=|[<>=+*/;{}])";
+	// A '-' right after a name/number is subtraction; otherwise it stays attached (negative literal like -5)
+	private static final String MINUS_REGEX      = "([A-Za-z0-9_])\\s*-";
 	private static final String VARIABLE_REGEX   = "([a-zA-Z_])[a-zA-z0-9_]*";
 	private static final String INTEGER_REGEX    = "0|([-]?[1-9][0-9]*)";
 
@@ -224,45 +235,130 @@ public class Main {
 	}
 
 	private static void emitDeclaration(Identifier id, ArrayList<Token> expr, StringBuilder asm) {
+		// Variable assigned without "int" (like a = 5;) still needs a [rbp-X] slot
+		if (id.offset == 0) { allocate(id); }
+		lastId = id;
 		emitExpression(expr, asm);
 		//Assigns value to the new eax after performing required operations
 		asm.append("    mov DWORD PTR [rbp-").append(id.offset).append("], eax\n");
 	}
 
+	// Emits one simple statement: "int a = 5;", "int a;" or "a = a + 1;" (the trailing ; is optional)
+	private static void emitStatement(ArrayList<Token> line, StringBuilder asm) {
+		Token first = line.get(0);
+
+		// Ignore a trailing ';' so lines with or without it work
+		int end = line.size();
+		if (line.get(end - 1) instanceof Punctuation) { end--; }
+
+		if (first instanceof Keyword) {
+			Identifier id = (Identifier) line.get(1);
+			allocate(id);
+
+			// Only emit code if there's an "= expression" part
+			if (end > 3) {
+				//Creates a sub array with everything after equals sign
+				ArrayList<Token> expr = new ArrayList<>(line.subList(3, end));
+				emitDeclaration(id, expr, asm);
+			}
+		}
+		// If the line doesnt start with a keyword but does start with an identifier, it's an assignment
+		else if (first instanceof Identifier) {
+			Identifier id = (Identifier) first;
+			ArrayList<Token> expr = new ArrayList<>(line.subList(2, end));
+			emitDeclaration(id, expr, asm);
+		}
+	}
+
+	// Emits: mov eax, left / cmp eax, right / jump to skipLabel when the condition is FALSE.
+	// The jump is the opposite of the comparison (a > b falls through into the body, so we jump with jle).
+	private static void emitCondition(Token left, Token op, Token right, String skipLabel, StringBuilder asm) {
+		asm.append("    mov eax, ").append(valueOf(left)).append("\n");
+		asm.append("    cmp eax, ").append(valueOf(right)).append("\n");
+
+		String jump = "";
+		if (op instanceof Operator o) {
+			switch (o.opType) {
+				case EQ      -> jump = "jne";
+				case NEQ     -> jump = "je";
+				case GREATER -> jump = "jle";
+				case LESSER  -> jump = "jge";
+				case GRTEQ   -> jump = "jl";
+				case LESEQ   -> jump = "jg";
+				default -> sendUniqueTokenErrorMessage(op);
+			}
+		} else {
+			sendUniqueTokenErrorMessage(op);
+		}
+		asm.append("    ").append(jump).append(" ").append(skipLabel).append("\n");
+	}
+
+	// Handles an if / else if / else chain starting at line 'start'. Each branch is a header line
+	// followed by ONE statement line. Returns the index of the last line used.
+	private static int emitIfChain(ArrayList<ArrayList<Token>> tokens, int start, StringBuilder asm) {
+		String endLabel = ".L" + labelCounter++; // every finished branch jumps here
+		int i = start;
+		boolean more = true;
+
+		while (more) {
+			ArrayList<Token> header = tokens.get(i);
+			if (i + 1 >= tokens.size()) { sendUniqueTokenErrorMessage(header.get(0)); } // no body line
+
+			// "if <cond>" and "else if <cond>" have a condition, plain "else" does not
+			int condStart = 1;
+			boolean hasCond = true;
+			if (((Keyword) header.get(0)).keywordType == KeywordType.ELSE) {
+				if (header.size() > 1 && header.get(1) instanceof Keyword k && k.keywordType == KeywordType.IF) {
+					condStart = 2;
+				} else {
+					hasCond = false;
+				}
+			}
+
+			// If the condition is false, jump past this branch to the next one
+			String nextLabel = ".L" + labelCounter++;
+			if (hasCond) {
+				emitCondition(header.get(condStart), header.get(condStart + 1), header.get(condStart + 2), nextLabel, asm);
+			}
+
+			// The branch's single statement
+			emitStatement(tokens.get(i + 1), asm);
+			i += 2;
+
+			// Is the next line an else / else if that belongs to this chain?
+			more = hasCond && i < tokens.size()
+				&& tokens.get(i).get(0) instanceof Keyword k && k.keywordType == KeywordType.ELSE;
+
+			// Finished this branch, so skip over the remaining branches
+			if (more) { asm.append("    jmp ").append(endLabel).append("\n"); }
+			if (hasCond) { asm.append(nextLabel).append(":\n"); }
+		}
+
+		asm.append(endLabel).append(":\n");
+		return i - 1;
+	}
+
 	private static void iterateLines(ArrayList<ArrayList<Token>> tokens, StringBuilder asm){
 
 		for (int i = 0; i < tokens.size(); i++) {
-    		ArrayList<Token> line = tokens.get(i);
+			ArrayList<Token> line = tokens.get(i);
 			Token first = line.get(0);
 
-			if (first instanceof Keyword) {
-				Identifier id = (Identifier) line.get(1);
-				allocate(id);
-
-				// Only emit code if there's an "= expression ;" part
-				if (line.size() > 3) {
-					//Creates a sub array with everything after equals sign
-					ArrayList<Token> expr = new ArrayList<>(line.subList(3, line.size() - 1));
-					emitDeclaration(id, expr, asm);
-				}
+			// "if" lines go to the control-flow helper, which also consumes the else lines
+			if (first instanceof Keyword k && k.keywordType == KeywordType.IF) {
+				i = emitIfChain(tokens, i, asm);
+			} else {
+				emitStatement(line, asm);
 			}
-			// If the line doesnt start with a keyword but does start with an
-			 else if (first instanceof Identifier) {
-				Identifier id = (Identifier) first;
-				
-				ArrayList<Token> expr = new ArrayList<Token>();
-				for (int j = 2; j < line.size() - 1; j++) {
-					expr.add(line.get(j));
-				}
-				emitDeclaration(id, expr, asm);
-			}
-			
 		}
 	}
 	
 	//Writes the finalized assembly to the file path
 	private static void writeAssembly(StringBuilder body, String path) throws IOException {
 		String frame = String.valueOf(((nextOffset + 15) / 16) * 16);
+
+		// Return the last assigned variable (eax holds the return value / exit code)
+		String result = (lastId == null) ? "0" : valueOf(lastId);
 		String out =
 			".intel_syntax noprefix\n" +
 			".globl main\n" +
@@ -271,7 +367,7 @@ public class Main {
 			"    mov rbp, rsp\n" +
 			"    sub rsp, " + frame + "\n" +   //frame is how much memory is allocated
 			body +
-			"    mov eax, 0\n" +
+			"    mov eax, " + result + "\n" +
 			"    leave\n" +
 			"    ret\n";
 
@@ -288,9 +384,14 @@ public class Main {
 		try (Scanner reader = new Scanner(file)) {
 			for (int lineNumber = 0; reader.hasNextLine(); ++lineNumber) {
 
-				// reader.nextLine() -> returns String representing line in file -> call '.split' with a regex pattern for whitespace/semicolons onto string -> returns String[]
-				String[] fragments = reader.nextLine().split(DELIMITING_REGEX);
-				if (fragments.length == 0) { continue; }
+				// Clean the line: swap en-dashes (\u2013) for '-', trim indentation, and skip blank lines
+				String text = reader.nextLine().replace('\u2013', '-').trim();
+				if (text.isEmpty()) { continue; }
+
+				// Put spaces around operators/semicolons (so "a=b+5;" works), then split on whitespace
+				text = text.replaceAll(PAD_REGEX, " $1 ");
+				text = text.replaceAll(MINUS_REGEX, "$1 - ");
+				String[] fragments = text.trim().split(DELIMITING_REGEX);
 
 				ArrayList<Token> line = new ArrayList<Token>();
 				lines.add(line);
@@ -298,7 +399,6 @@ public class Main {
 				// Iterate through each fragment of the line.
 				for (int linePos = 0; linePos<fragments.length; ++linePos) {
 
-					// TODO: Finish body
 					String fragment = fragments[linePos];
 					// System.out.println("FRAGMENT AT " + linePos + ": " + fragment);
 
@@ -319,6 +419,8 @@ public class Main {
 						case "{" -> token = new Punctuation(fragment, lineNumber, linePos, PunctuationType.START_SCOPE);
 						case "}" -> token = new Punctuation(fragment, lineNumber, linePos, PunctuationType.END_SCOPE);
 						case "int" -> token = new Keyword(fragment, lineNumber, linePos, KeywordType.INIT_INT);
+						case "if" -> token = new Keyword(fragment, lineNumber, linePos, KeywordType.IF);
+						case "else" -> token = new Keyword(fragment, lineNumber, linePos, KeywordType.ELSE);
 						case "false" -> token = new BoolLiteral(fragment, lineNumber, linePos, false);
 						case "true" -> token = new BoolLiteral(fragment, lineNumber, linePos, true);
 						default -> {

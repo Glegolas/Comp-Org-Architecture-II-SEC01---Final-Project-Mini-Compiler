@@ -1,3 +1,11 @@
-int x = 1;
-int y = 4 + x;
-x = x + y;
+int a = 5;
+b = a * 2 - 3;
+c=b+5;
+a = 4;
+
+if a == 3
+    r = 1;
+else if a < 5
+    r = c - 2
+else
+    r = 99;
