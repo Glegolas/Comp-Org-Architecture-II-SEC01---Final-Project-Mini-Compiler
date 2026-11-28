@@ -36,11 +36,11 @@
  */
 
 import java.io.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Scanner;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 
 public class Main {
@@ -78,20 +78,16 @@ public class Main {
 
 	/** ENUMS ***********************************************************/
 
-	private enum ErrorType {
-		INVALID_TOKEN_TYPE
-	}
-
 	private enum DataType {
 		INT,
 		//FLOAT,
-		BOOL
+		//BOOL
 	}
 
 	private enum KeywordType {
 		INIT_INT,
 		//INIT_FLOAT,
-		INIT_BOOL,
+		//INIT_BOOL,
 		RETURN,
 		//BREAK,
 		IF,
@@ -149,12 +145,6 @@ public class Main {
 		public OperatorType opType;
         public Operator(String fragment, int lineNumber, int linePos, OperatorType opType) { super(fragment, lineNumber, linePos); this.opType = opType; }
 	}
-
-	private static class Punctuation extends Token {
-		public PunctuationType puncType;
-		public Punctuation(String fragment, int lineNumber, int linePos, PunctuationType puncType) { super(fragment, lineNumber, linePos); this.puncType = puncType; }
-	}
-
 
 	private static class Identifier extends Token {
 		public int offset;   
@@ -246,10 +236,7 @@ public class Main {
 	// Emits one simple statement: "int a = 5;", "int a;" or "a = a + 1;" (the trailing ; is optional)
 	private static void emitStatement(ArrayList<Token> line, StringBuilder asm) {
 		Token first = line.get(0);
-
-		// Ignore a trailing ';' so lines with or without it work
 		int end = line.size();
-		if (line.get(end - 1) instanceof Punctuation) { end--; }
 
 		if (first instanceof Keyword) {
 			Identifier id = (Identifier) line.get(1);
@@ -263,8 +250,7 @@ public class Main {
 			}
 		}
 		// If the line doesnt start with a keyword but does start with an identifier, it's an assignment
-		else if (first instanceof Identifier) {
-			Identifier id = (Identifier) first;
+		else if (first instanceof Identifier id) {
 			ArrayList<Token> expr = new ArrayList<>(line.subList(2, end));
 			emitDeclaration(id, expr, asm);
 		}
@@ -415,14 +401,12 @@ public class Main {
 						case "<=" -> token = new Operator(fragment, lineNumber, linePos, OperatorType.LESEQ);
 						case "=" -> token = new Operator(fragment, lineNumber, linePos, OperatorType.INIT);
 						case "==" -> token = new Operator(fragment, lineNumber, linePos, OperatorType.EQ);
-						case ";"  -> token = new Punctuation(fragment, lineNumber, linePos, PunctuationType.END);
-						case "{" -> token = new Punctuation(fragment, lineNumber, linePos, PunctuationType.START_SCOPE);
-						case "}" -> token = new Punctuation(fragment, lineNumber, linePos, PunctuationType.END_SCOPE);
+						case ";"  -> {break;}
 						case "int" -> token = new Keyword(fragment, lineNumber, linePos, KeywordType.INIT_INT);
 						case "if" -> token = new Keyword(fragment, lineNumber, linePos, KeywordType.IF);
 						case "else" -> token = new Keyword(fragment, lineNumber, linePos, KeywordType.ELSE);
-						case "false" -> token = new BoolLiteral(fragment, lineNumber, linePos, false);
-						case "true" -> token = new BoolLiteral(fragment, lineNumber, linePos, true);
+						//case "false" -> token = new BoolLiteral(fragment, lineNumber, linePos, false);
+						//case "true" -> token = new BoolLiteral(fragment, lineNumber, linePos, true);
 						default -> {
 							if (fragment.matches(VARIABLE_REGEX)) {
 								Identifier id = idCache.get(fragment);
@@ -441,7 +425,9 @@ public class Main {
 						}
 					}
 
-					line.add(token);
+					if (token != null) {
+						line.add(token);
+					}
 				}
 
 			}
