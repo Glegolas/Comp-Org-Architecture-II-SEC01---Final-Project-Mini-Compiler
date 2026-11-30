@@ -201,28 +201,56 @@ public class Main {
 	}
 
 	private static void emitExpression(ArrayList<Token> expr, StringBuilder asm) {
-		// expr looks like: [5] [+] [6] [-] [x] ...
-		// move first value into eax
-		asm.append("    mov eax, ").append(valueOf(expr.get(0))).append("\n");
 
-		//Loops through entire expression size going two at a time (for expression and value)
-		for (int i = 1; i < expr.size(); i += 2) {
-			Token current = expr.get(i);
-			if (current instanceof Operator op) { // Operator can be + - or *
-				String right = valueOf(expr.get(i + 1)); // Value to the right of expression
+    // eax is a running total
+    asm.append("    mov eax, 0\n");
 
-				//Uses appropriate operator expression for what the operator is
-				switch (op.opType) {
-					case ADD -> asm.append("    add eax, ").append(right).append("\n");
-					case SUB -> asm.append("    sub eax, ").append(right).append("\n");
-					case MUL -> asm.append("    imul eax, ").append(right).append("\n");
-					default -> sendUniqueTokenErrorMessage(op);
-				}
-			} else {
-				sendUniqueTokenErrorMessage(current);
-			}
-		}
-	}
+	// Dynamic string that can be either add or sub depending on the operation
+    String pendingOp = "add";   
+
+    int i = 0;
+    while (i < expr.size()) {
+        // Start a new term with its first value
+		// ecx is the term currently being operated on
+        asm.append("    mov ecx, ").append(valueOf(expr.get(i))).append("\n");
+        i++;
+
+        // While the next operator is *, multiply into ecx
+        while (i < expr.size()) {
+            Token t = expr.get(i);
+            if (!(t instanceof Operator)) {
+                sendUniqueTokenErrorMessage(t);
+            }
+            Operator op = (Operator) t;
+
+            if (op.opType != OperatorType.MUL) {
+                break;   // it's + or -, so this term is finished
+            }
+
+			// Get value to the right side of multiplication
+            asm.append("    mov edx, ").append(valueOf(expr.get(i + 1))).append("\n");
+			// Multiply them
+            asm.append("    imul ecx, edx\n");
+            i += 2;
+        }
+
+        // Once there is no more immediate multiplication, add the value to the running total (eax)
+        asm.append("    ").append(pendingOp).append(" eax, ecx\n");
+
+        // Read the + or - that comes next
+        if (i < expr.size()) {
+            Operator op = (Operator) expr.get(i);
+            if (op.opType == OperatorType.ADD) {
+                pendingOp = "add";
+            } else if (op.opType == OperatorType.SUB) {
+                pendingOp = "sub";
+            } else {
+                sendUniqueTokenErrorMessage(op);
+            }
+            i++;
+        }
+    }
+}
 
 	private static void emitDeclaration(Identifier id, ArrayList<Token> expr, StringBuilder asm) {
 		// Variable assigned without "int" (like a = 5;) still needs a [rbp-X] slot
