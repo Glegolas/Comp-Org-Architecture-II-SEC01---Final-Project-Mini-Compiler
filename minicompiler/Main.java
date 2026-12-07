@@ -1,38 +1,6 @@
 /* PROJECT: MINI-COMPILER 
  * START DATE: 11/16/2026
  *
- *
- * GOAL: Convert .txt high-level language into assembly using Java.
- *
- *
- * STEPS: 
- *	1. Get input file from user [-done: idea A, "java Main file.txt"-] 
- *
- *    	(easy: idea A): Get file-path from the terminal by calling the program directly with a command like "java Main [insert file path here]" 
- *                - PROS: Immediately passes a String array to the 'public static void main' method in ordered fragments, 
- *                - CONS: Relies on the terminal for input, retrieving exact filepaths can get tedious depending on there location
- *
- *      (medium: idea B): Get file-path from a ui-interface using a java ui library like swing.
- *                - PROS: Extremely easy to navigate for file selection.
- *                - CONS: Using an external library could introduce unknown errors/interactions,
- *                        the library could be unsupported or broken on certain operating systems.
- *
- *      (comment) Liam: I'd say implementing idea A first then if enough time is avaliable, we could make idea B an optional feature through a command argument.                        
- *
- *  2. Read file and translate it into machine-code that will be representated as a giant string. [-done: tokens -> assembly in a StringBuilder-] 
- *     
- *      (comment) Liam: Making a giant string could also NOT be the move here, but I'm just putting it here for now.
- *      (comment) Jared: Identify each type of text by splitting where the spaces are, giving them all a different meaning based on if it is a keyword, identifier, or delimiter. Save their location in the file by line/column
- *      (comment) Liam: We could make each token type a seperate class (KeywordToken, IdentifierToken, and DelimiterToken) and store them in a parent class (TokenizedFileContent) to organize.
- *                      Just trying to think of how each token is going to interact with one another and how location is going to be tracked between them.
- *      
- *
- *  3. Turn the string into a .s output file. 
- * 
- *      - Done for expressions, integer vars, and single-tier if / else if / else.
- *
- *  4. Run the file. [-by hand: gcc out.s, ./a.out, echo $?-]
- *
  */
 
 import java.io.*;
@@ -79,17 +47,12 @@ public class Main {
 	/** ENUMS ***********************************************************/
 
 	private enum DataType {
-		INT,
-		//FLOAT,
-		//BOOL
+		INT
 	}
 
 	private enum KeywordType {
 		INIT_INT,
-		//INIT_FLOAT,
-		//INIT_BOOL,
 		RETURN,
-		//BREAK,
 		IF,
 		ELSE
 	}
@@ -116,9 +79,7 @@ public class Main {
 	}
 
 	private enum ExpressionType {
-		BOOL,
-		INT,
-		//FLOAT
+		INT
 	}
 
 	/** CLASSES ********************************************************/
@@ -375,7 +336,7 @@ public class Main {
 		String result = (lastId == null) ? "0" : valueOf(lastId);
 		String out =
 			".intel_syntax noprefix\n" +
-			".globl main\n" +
+			".global main\n" +
 			"main:\n" +
 			"    push rbp\n" +
 			"    mov rbp, rsp\n" +
@@ -429,12 +390,11 @@ public class Main {
 						case "<=" -> token = new Operator(fragment, lineNumber, linePos, OperatorType.LESEQ);
 						case "=" -> token = new Operator(fragment, lineNumber, linePos, OperatorType.INIT);
 						case "==" -> token = new Operator(fragment, lineNumber, linePos, OperatorType.EQ);
-						case ";"  -> {break;}
 						case "int" -> token = new Keyword(fragment, lineNumber, linePos, KeywordType.INIT_INT);
 						case "if" -> token = new Keyword(fragment, lineNumber, linePos, KeywordType.IF);
 						case "else" -> token = new Keyword(fragment, lineNumber, linePos, KeywordType.ELSE);
-						//case "false" -> token = new BoolLiteral(fragment, lineNumber, linePos, false);
-						//case "true" -> token = new BoolLiteral(fragment, lineNumber, linePos, true);
+						case "return" -> {break;}
+						case ";"  -> {break;}
 						default -> {
 							if (fragment.matches(VARIABLE_REGEX)) {
 								Identifier id = idCache.get(fragment);
