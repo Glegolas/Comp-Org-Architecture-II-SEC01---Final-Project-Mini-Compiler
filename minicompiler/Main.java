@@ -24,6 +24,8 @@ public class Main {
 	// Last variable that got assigned; its value becomes the exit code
 	private static Identifier lastId = null;
 
+	private static String returnValue = "";
+
 	// FILE-RELATED CONSTANTS
 	private static final String ACCEPTED_FILE_EXTENSION = ".txt";
 	
@@ -215,7 +217,9 @@ public class Main {
 
 	private static void emitDeclaration(Identifier id, ArrayList<Token> expr, StringBuilder asm) {
 		// Variable assigned without "int" (like a = 5;) still needs a [rbp-X] slot
-		if (id.offset == 0) { allocate(id); }
+		if (id.offset == 0) { 
+			allocate(id);
+		}
 		lastId = id;
 		emitExpression(expr, asm);
 		//Assigns value to the new eax after performing required operations
@@ -237,6 +241,9 @@ public class Main {
 				ArrayList<Token> expr = new ArrayList<>(line.subList(3, end));
 				emitDeclaration(id, expr, asm);
 			}
+			// else if(first instanceof Keyword k && k.keywordType == KeywordType.RETURN){
+			// 	ArrayList<Token> expr = new ArrayList<>(line.subList(1, end));
+			// }
 		}
 		// If the line doesnt start with a keyword but does start with an identifier, it's an assignment
 		else if (first instanceof Identifier id) {
@@ -322,18 +329,26 @@ public class Main {
 			// "if" lines go to the control-flow helper, which also consumes the else lines
 			if (first instanceof Keyword k && k.keywordType == KeywordType.IF) {
 				i = emitIfChain(tokens, i, asm);
-			} else {
+			} 
+			else if(first instanceof Keyword k && k.keywordType == KeywordType.RETURN){
+				returnValue(line);
+			}
+			else{
 				emitStatement(line, asm);
 			}
 		}
+	}
+
+	private static void returnValue(ArrayList<Token> line){
+		returnValue = valueOf(line.get(1));
 	}
 	
 	//Writes the finalized assembly to the file path
 	private static void writeAssembly(StringBuilder body, String path) throws IOException {
 		String frame = String.valueOf(((nextOffset + 15) / 16) * 16);
 
-		// Return the last assigned variable (eax holds the return value / exit code)
-		String result = (lastId == null) ? "0" : valueOf(lastId);
+		// Return eax 
+		String result = (lastId == null) ? "0" : returnValue; 
 		String out =
 			".intel_syntax noprefix\n" +
 			".global main\n" +
@@ -393,7 +408,7 @@ public class Main {
 						case "int" -> token = new Keyword(fragment, lineNumber, linePos, KeywordType.INIT_INT);
 						case "if" -> token = new Keyword(fragment, lineNumber, linePos, KeywordType.IF);
 						case "else" -> token = new Keyword(fragment, lineNumber, linePos, KeywordType.ELSE);
-						case "return" -> {break;}
+						case "return" -> token = new Keyword(fragment, lineNumber, linePos, KeywordType.RETURN);
 						case ";"  -> {break;}
 						default -> {
 							if (fragment.matches(VARIABLE_REGEX)) {
