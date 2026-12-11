@@ -217,7 +217,9 @@ public class Main {
 
 	private static void emitDeclaration(Identifier id, ArrayList<Token> expr, StringBuilder asm) {
 		// Variable assigned without "int" (like a = 5;) still needs a [rbp-X] slot
-		if (id.offset == 0) { allocate(id); }
+		if (id.offset == 0) { 
+			allocate(id);
+		}
 		lastId = id;
 		emitExpression(expr, asm);
 		//Assigns value to the new eax after performing required operations
@@ -345,8 +347,8 @@ public class Main {
 	private static void writeAssembly(StringBuilder body, String path) throws IOException {
 		String frame = String.valueOf(((nextOffset + 15) / 16) * 16);
 
-		// Return the last assigned variable (eax holds the return value / exit code)
-		String result = (lastId == null) ? "0" : returnValue; // Replace with String result = return function moving value into eax
+		// Return eax 
+		String result = (lastId == null) ? "0" : returnValue; 
 		String out =
 			".intel_syntax noprefix\n" +
 			".global main\n" +
