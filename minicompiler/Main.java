@@ -118,10 +118,6 @@ public class Main {
 	}
 
 	// LITERALS
-	private static class BoolLiteral extends Literal {
-		public boolean value;
-		public BoolLiteral(String fragment, int lineNumber, int linePos, boolean value) { super(fragment, lineNumber, linePos); this.value = value; }
-	}
 
 	private static class IntLiteral extends Literal {
 		public int value;
