@@ -65,8 +65,7 @@ public class Main {
 		GREATER, // >
 		LESSER,  // <
 		GRTEQ,   // >=
-		LESEQ,   // <=
-		NOT,     // ! (implementation will require this to be a seperate token so it needs to be in the delimiter pattern)
+		LESEQ,   // <
 		INIT,    // =
 		ADD,     // +
 		SUB,     // -
