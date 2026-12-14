@@ -1,0 +1,6 @@
+z = 10
+
+if z > 2
+	z = z + 1
+
+return z
